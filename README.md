@@ -55,6 +55,10 @@ of `127.0.0.1:8787`.
 | `server/sshpot/pot.py` | the honeypot (asyncssh) |
 | `installer/` | `install.sh`, templates, `build.sh` → `dist/sshwatch-setup.sh`, test scripts |
 
+## License
+
+[MIT](LICENSE) © 2026 AnonyViet. Bundled third-party data keeps its own license (see Credits).
+
 ## Credits
 
 IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0). Common-password list from
