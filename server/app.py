@@ -231,6 +231,35 @@ def iso_ts(s):
         return None
 
 
+_MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
+                                       "Oct", "Nov", "Dec"), 1)}
+TRAD_RE = re.compile(r"^([A-Z][a-z]{2}) +(\d{1,2}) (\d\d):(\d\d):(\d\d) (\S+) (.*)$", re.S)
+
+
+def syslog_split(line):
+    """(timestamp, message-after-hostname) for both rsyslog formats, or (None, None).
+    ISO / RFC 3339:  2026-11-23T10:10:53.328344+07:00 host sshd[1]: ...   (Ubuntu >= 23.10, Debian >= 12)
+    traditional:     Nov 23 10:10:53 host sshd[1]: ...                     (Ubuntu 20.04/22.04, Debian 10/11)"""
+    if line[:1].isdigit():
+        head, _, rest = line.partition(" ")
+        ts = iso_ts(head)
+        if ts is None:
+            return None, None
+        return ts, rest.partition(" ")[2]
+    m = TRAD_RE.match(line)
+    if not m or m.group(1) not in _MONTHS:
+        return None, None
+    now = datetime.now()
+    try:
+        d = datetime(now.year, _MONTHS[m.group(1)], int(m.group(2)), int(m.group(3)), int(m.group(4)),
+                     int(m.group(5)))
+        if d.timestamp() > time.time() + 86400:  # no year in the line: December lines read in January
+            d = d.replace(year=now.year - 1)
+    except ValueError:
+        return None, None
+    return d.timestamp(), m.group(7)
+
+
 # ---------------------------------------------------------------- geo (offline, DB-IP Lite)
 class Geo:
     def __init__(self):
@@ -252,12 +281,18 @@ class Geo:
         except OSError:
             return
         if m == self.mtime:
-            return
+            return False
+        try:
+            city, asn = maxminddb.open_database(cp), maxminddb.open_database(ap)
+        except Exception as e:  # half-written download: try again next round
+            print("sshwatch: geoip not loaded yet (%r)" % (e,), flush=True)
+            return False
         with self.lock:
-            self.city = maxminddb.open_database(cp)
-            self.asn = maxminddb.open_database(ap)
+            first = self.city is None
+            self.city, self.asn = city, asn
             self.mtime = m
             self.cache.clear()
+        return first
 
     def lookup(self, ip):
         with self.lock:
@@ -801,12 +836,12 @@ PROBE_RES = [
     re.compile(r"^banner exchange: Connection from " + IPRX),
     re.compile(r"^Timeout before authentication for (?:connection from )?" + IPRX),
 ]
-AUTH_LINE_RE = re.compile(r"^(\S+) \S+ sshd(?:-session)?\[\d+\]: (.*)$")
+AUTH_LINE_RE = re.compile(r"^sshd(?:-session)?\[\d+\]: (.*)$", re.S)
 F2B_RE = re.compile(r"\[([\w-]+)\] (Ban|Unban) " + IPRX)
 POSTFIX_RE = re.compile(r"postfix/\S+\[\d+\]: warning: [^\[\s]*\[" + IPRX + r"\]: SASL (\S+) authentication failed")
 DOVECOT_RE = re.compile(r"dovecot(?:\[\d+\])?: (\w+)-login: .*?\(auth failed[^)]*\).*?user=<([^>]*)>.*?rip=" + IPRX)
 FTP_RE = re.compile(r"pure-ftpd(?:\[\d+\])?: \(\?@([^)]+)\) \[WARNING\] Authentication failed for user \[([^\]]*)\]")
-SCAN_RE = re.compile(r"^(\S+) .*SWSCAN .*?SRC=" + IPRX + r" .*?PROTO=TCP .*?DPT=(\d+)")
+SCAN_RE = re.compile(r"SWSCAN .*?SRC=" + IPRX + r" .*?PROTO=TCP .*?DPT=(\d+)")
 WEB_RE = re.compile(r'^"?(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d{3}) \S+ "[^"]*" "([^"]*)"')
 
 WEB_ATTACK_RX = re.compile(r"""(?ix)
@@ -826,13 +861,13 @@ TOOL_RX = re.compile(r"(?i)(sqlmap|nikto|nuclei|zgrab|masscan|nmap|wpscan|dirbus
 
 
 def parse_auth_line(line):
-    m = AUTH_LINE_RE.match(line)
-    if not m:
-        return
-    ts = iso_ts(m.group(1))
+    ts, rest = syslog_split(line)
     if ts is None:
         return
-    msg = m.group(2)
+    m = AUTH_LINE_RE.match(rest)
+    if not m:
+        return
+    msg = m.group(1)
     fm = FAILED_RE.search(msg) or MAXAUTH_RE.search(msg)
     if fm:
         emit(ts, fm.group(2), "ssh", "failed", uniq_of("a:", line), user=fm.group(1)[:64] or "(empty)",
@@ -883,7 +918,7 @@ def parse_f2b_line(line):
 
 
 def parse_mail_line(line):
-    ts = iso_ts(line.split(" ", 1)[0])
+    ts, _ = syslog_split(line)
     if ts is None:
         return
     m = POSTFIX_RE.search(line)
@@ -903,7 +938,7 @@ def parse_syslog_line(line):
     m = FTP_RE.search(line)
     if not m:
         return
-    ts = iso_ts(line.split(" ", 1)[0])
+    ts, _ = syslog_split(line)
     host = m.group(1)
     ip = norm_ip(host)
     if not ip:
@@ -915,14 +950,14 @@ def parse_syslog_line(line):
 
 
 def parse_scan_line(line):
-    m = SCAN_RE.match(line)
+    m = SCAN_RE.search(line)
     if not m:
         return
-    ts = iso_ts(m.group(1))
+    ts, _ = syslog_split(line)
     if ts is None:
         return
-    port = int(m.group(3))
-    emit(ts, m.group(2), "scan", "scan", uniq_of("s:", line), detail=":%d" % port, port=port)
+    port = int(m.group(2))
+    emit(ts, m.group(1), "scan", "scan", uniq_of("s:", line), detail=":%d" % port, port=port)
 
 
 def web_ts(s):
@@ -1411,10 +1446,40 @@ def abuse_reporter():
 
 
 # ---------------------------------------------------------------- housekeeping
+def regeo_missing():
+    """GeoIP arrived after events were already stored (slow first download): fill in their location."""
+    con = db()
+    try:
+        ips = [r[0] for r in con.execute("SELECT DISTINCT ip FROM events WHERE lat IS NULL LIMIT 200000")]
+        for ip in ips:
+            g = GEO.lookup(ip)
+            if g["lat"] is None and not g["cc"]:
+                continue
+            con.execute("UPDATE events SET country=?, cc=?, city=?, lat=?, lon=?, asn=? WHERE ip=? AND lat IS NULL",
+                        (g["country"], g["cc"], g["city"], g["lat"], g["lon"], g["asn"], ip))
+        con.commit()
+        small = con.execute("SELECT COUNT(*) FROM events").fetchone()[0] < 200000
+    finally:
+        con.close()
+    if ips and small:  # recount the country / network lists of the archive
+        meta_set("agg_v2", "")
+        rebuild_aggregates()
+    print("sshwatch: geoip loaded, located %d earlier attacker IPs" % len(ips), flush=True)
+
+
 def housekeeping():
+    last_clean = 0
     while True:
         try:
-            GEO.reload()
+            if GEO.reload():
+                regeo_missing()
+        except Exception as e:
+            print("sshwatch: geoip reload error %r" % (e,), flush=True)
+        if time.time() - last_clean < 3600:
+            time.sleep(300)
+            continue
+        last_clean = time.time()
+        try:
             con = db()
             now = time.time()
             # attack history is archived forever (no pruning); only the AbuseIPDB throttle expires
@@ -1423,7 +1488,7 @@ def housekeeping():
             con.close()
         except Exception:
             pass
-        time.sleep(3600)
+        time.sleep(300)
 
 
 def stats_ticker():

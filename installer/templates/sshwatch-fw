@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# /usr/local/sbin/sshwatch-fw -- keep the real SSH port and the honeypot ports reachable when the host
+# firewall is plain iptables with a restrictive INPUT chain (no ufw / firewalld, which persist their own
+# rules). Plain iptables rules vanish on reboot and some panels re-apply their own set, so this runs at
+# boot and every 2 minutes (sshwatch-fw.timer). It only ever ADDS "ACCEPT tcp dport <port>" rules for
+# these ports; it never removes or changes anything else.
+set -u
+ENV=/etc/sshwatch/sshwatch.env
+POT_ENV=/etc/sshwatch/sshpot.env
+get() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -1 | tr -d '"'; }
+
+command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active" && exit 0
+systemctl is-active --quiet firewalld 2>/dev/null && exit 0
+
+ports="$(get SSH_PORT "$ENV") $(get SSHPOT_PORTS "$POT_ENV")"
+for t in iptables ip6tables; do
+  command -v "$t" >/dev/null 2>&1 || continue
+  "$t" -S INPUT 2>/dev/null | grep -Eq '^-P INPUT (DROP|REJECT)|-j (DROP|REJECT)' || continue
+  for p in $ports; do
+    [[ "$p" =~ ^[0-9]+$ ]] || continue
+    "$t" -C INPUT -p tcp --dport "$p" -j ACCEPT 2>/dev/null || {
+      "$t" -I INPUT -p tcp --dport "$p" -j ACCEPT && logger -t sshwatch-fw "$t: re-opened tcp/$p"
+    }
+  done
+done
+exit 0

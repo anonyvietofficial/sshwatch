@@ -7,7 +7,8 @@ After=network.target rsyslog.service
 Type=simple
 User=root
 WorkingDirectory=/opt/sshwatch
-ExecStart=/usr/bin/python3 /opt/sshwatch/app.py
+Environment=PYTHONUTF8=1 PYTHONWARNINGS=ignore
+ExecStart=@PYTHON@ /opt/sshwatch/app.py
 Restart=always
 RestartSec=5
 
@@ -24,7 +25,7 @@ User=sshpot
 Group=sshpot
 EnvironmentFile=/etc/sshwatch/sshpot.env
 UMask=0027
-ExecStart=/usr/bin/python3 /opt/sshpot/pot.py
+ExecStart=@PYTHON@ /opt/sshpot/pot.py
 Restart=always
 RestartSec=3
 AmbientCapabilities=CAP_NET_BIND_SERVICE
@@ -63,6 +64,53 @@ Description=Refresh the SSHWATCH port-scan rule (open ports change over time)
 [Timer]
 OnBootSec=30s
 OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+### sshwatch-geoip.service
+[Unit]
+Description=SSHWATCH: refresh DB-IP Lite GeoIP data
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sshwatch-geoip
+Nice=10
+IOSchedulingClass=idle
+# a slow or failed download is retried later instead of waiting for next week
+Restart=on-failure
+RestartSec=30min
+### sshwatch-geoip.timer
+[Unit]
+Description=Weekly GeoIP refresh for SSHWATCH (only downloads when a new monthly release exists)
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+### sshwatch-fw.service
+[Unit]
+Description=SSHWATCH: keep the real SSH port and honeypot ports open in a plain iptables firewall
+After=network-pre.target netfilter-persistent.service iptables.service ufw.service firewalld.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sshwatch-fw
+
+[Install]
+WantedBy=multi-user.target
+### sshwatch-fw.timer
+[Unit]
+Description=Re-check SSHWATCH firewall openings (panels and scripts may re-apply their own rules)
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=2min
 
 [Install]
 WantedBy=timers.target

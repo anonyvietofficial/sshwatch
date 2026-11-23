@@ -21,9 +21,10 @@ SSHWATCH turns any Debian/Ubuntu VPS into a public, realtime view of the attacks
 ## Install (one file)
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/anonyvietofficial/sshwatch/main/installer/dist/sshwatch-setup.sh
-sudo bash sshwatch-setup.sh --brand "YourName"
+curl -fsSL https://raw.githubusercontent.com/anonyvietofficial/sshwatch/main/installer/dist/sshwatch-setup.sh | sudo bash -s -- --brand "YourName"
 ```
+
+Supported: Ubuntu 20.04 / 22.04 / 24.04 / 26.04 and Debian 11 / 12 / 13 (x86_64 and ARM64, systemd required).
 
 The installer moves your **real** SSH server to port 52022 in two safe steps:
 

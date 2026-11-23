@@ -8,14 +8,30 @@ ENV=/etc/sshwatch/sshwatch.env
 POT_ENV=/etc/sshwatch/sshpot.env
 get() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -1 | tr -d '"'; }
 
-ports="$(ss -Hltn 2>/dev/null | awk '{print $4}' | { grep -Ev '^(127\.|\[::1\]|::1)' || true; } | sed -E 's/.*:([0-9]+)$/\1/' | sort -un)"
+ports="$(ss -Hltn 2>/dev/null | awk '{print $4}' | { grep -Ev '^(127\.|\[::1\]|::1)' || true; } | sed -E 's/.*:([0-9]+)$/\1/')"
 ports="$ports $(get SSHPOT_PORTS "$POT_ENV") $(get SSH_PORT "$ENV") $(get EXTRA_OPEN_PORTS "$ENV")"
 # pure-ftpd passive range, if any
 if [ -f /etc/pure-ftpd/conf/PassivePortRange ]; then
   ports="$ports $(awk '{print $1"-"$2}' /etc/pure-ftpd/conf/PassivePortRange)"
 fi
-elems="$(for p in $ports; do [[ "$p" =~ ^[0-9]+(-[0-9]+)?$ ]] && echo "$p"; done | sort -u | paste -sd, -)"
-[ -n "$elems" ] || elems=22
+# merge single ports and ranges into non-overlapping intervals (old nft versions reject overlaps)
+elems="$(printf '%s\n' $ports | python3 -c '
+import re, sys
+iv = []
+for t in sys.stdin.read().split():
+    m = re.fullmatch(r"(\d+)(?:-(\d+))?", t)
+    if m:
+        a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+        if 0 < a <= b <= 65535:
+            iv.append((a, b))
+iv.sort()
+out = []
+for a, b in iv:
+    if out and a <= out[-1][1] + 1:
+        out[-1][1] = max(out[-1][1], b)
+    else:
+        out.append([a, b])
+print(", ".join(str(a) if a == b else "%d-%d" % (a, b) for a, b in out) or "22")')"
 
 v4=""; v6=""
 for ip in $(get ADMIN_IPS "$ENV"); do
@@ -28,14 +44,14 @@ trap 'rm -f "$rules"' EXIT
   echo "table inet sshwatch {}"
   echo "flush table inet sshwatch"
   echo "table inet sshwatch {"
-  echo "  set open_tcp { type inet_service; flags interval; auto-merge; elements = { $elems } }"
-  [ -n "$v4" ] && echo "  set quiet4 { type ipv4_addr; elements = { $v4 } }"
-  [ -n "$v6" ] && echo "  set quiet6 { type ipv6_addr; elements = { $v6 } }"
+  echo "  set open_tcp { type inet_service; flags interval; elements = { $elems } }"
+  if [ -n "$v4" ]; then echo "  set quiet4 { type ipv4_addr; elements = { $v4 } }"; fi
+  if [ -n "$v6" ]; then echo "  set quiet6 { type ipv6_addr; elements = { $v6 } }"; fi
   echo "  chain input {"
   echo "    type filter hook input priority -160; policy accept;"
   echo "    iif \"lo\" return"
-  [ -n "$v4" ] && echo "    ip saddr @quiet4 return"
-  [ -n "$v6" ] && echo "    ip6 saddr @quiet6 return"
+  if [ -n "$v4" ]; then echo "    ip saddr @quiet4 return"; fi
+  if [ -n "$v6" ]; then echo "    ip6 saddr @quiet6 return"; fi
   echo "    tcp flags & (syn | ack) == syn tcp dport != @open_tcp limit rate 10/second burst 40 packets log prefix \"SWSCAN \" level info"
   echo "  }"
   echo "}"
