@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# /usr/local/sbin/sshwatch-nft-update -- (re)build the LOG-ONLY port-scan rule for SSHWATCH.
+# It never drops anything: it logs the first SYN sent to TCP ports nothing listens on.
+# The "open" set is recomputed from the sockets that are listening right now, so new
+# services are never reported as scans. Run by sshwatch-nft.timer every 5 minutes.
+set -euo pipefail
+ENV=/etc/sshwatch/sshwatch.env
+POT_ENV=/etc/sshwatch/sshpot.env
+get() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -1 | tr -d '"'; }
+
+ports="$(ss -Hltn 2>/dev/null | awk '{print $4}' | { grep -Ev '^(127\.|\[::1\]|::1)' || true; } | sed -E 's/.*:([0-9]+)$/\1/' | sort -un)"
+ports="$ports $(get SSHPOT_PORTS "$POT_ENV") $(get SSH_PORT "$ENV") $(get EXTRA_OPEN_PORTS "$ENV")"
+# pure-ftpd passive range, if any
+if [ -f /etc/pure-ftpd/conf/PassivePortRange ]; then
+  ports="$ports $(awk '{print $1"-"$2}' /etc/pure-ftpd/conf/PassivePortRange)"
+fi
+elems="$(for p in $ports; do [[ "$p" =~ ^[0-9]+(-[0-9]+)?$ ]] && echo "$p"; done | sort -u | paste -sd, -)"
+[ -n "$elems" ] || elems=22
+
+v4=""; v6=""
+for ip in $(get ADMIN_IPS "$ENV"); do
+  case "$ip" in *:*) v6="$v6${v6:+, }$ip" ;; *.*) v4="$v4${v4:+, }$ip" ;; esac
+done
+
+rules="$(mktemp)"
+trap 'rm -f "$rules"' EXIT
+{
+  echo "table inet sshwatch {}"
+  echo "flush table inet sshwatch"
+  echo "table inet sshwatch {"
+  echo "  set open_tcp { type inet_service; flags interval; auto-merge; elements = { $elems } }"
+  [ -n "$v4" ] && echo "  set quiet4 { type ipv4_addr; elements = { $v4 } }"
+  [ -n "$v6" ] && echo "  set quiet6 { type ipv6_addr; elements = { $v6 } }"
+  echo "  chain input {"
+  echo "    type filter hook input priority -160; policy accept;"
+  echo "    iif \"lo\" return"
+  [ -n "$v4" ] && echo "    ip saddr @quiet4 return"
+  [ -n "$v6" ] && echo "    ip6 saddr @quiet6 return"
+  echo "    tcp flags & (syn | ack) == syn tcp dport != @open_tcp limit rate 10/second burst 40 packets log prefix \"SWSCAN \" level info"
+  echo "  }"
+  echo "}"
+} > "$rules"
+nft -c -f "$rules"
+nft -f "$rules"
+echo "sshwatch-nft: open ports = $elems"

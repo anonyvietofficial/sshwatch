@@ -1,0 +1,26 @@
+OpenLiteSpeed / CyberPanel
+==========================
+1. CyberPanel -> Websites -> Create Website (e.g. watch.example.com), issue SSL.
+2. Open /usr/local/lsws/conf/vhosts/watch.example.com/vhost.conf and add at the end:
+
+extprocessor sshwatch {
+  type                    proxy
+  address                 127.0.0.1:8787
+  maxConns                600
+  pcKeepAliveTimeout      60
+  initTimeout             60
+  retryTimeout            0
+  respBuffer              0
+}
+
+context / {
+  type                    proxy
+  handler                 sshwatch
+  addDefaultCharset       off
+}
+
+3. /usr/local/lsws/bin/lswsctrl restart
+
+maxConns must stay above MAX_VIEWERS in /etc/sshwatch/sshwatch.env: every open
+dashboard holds one connection for its live stream.
+Note: editing the site in CyberPanel can rewrite vhost.conf; re-add the block if it disappears.

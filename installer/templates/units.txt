@@ -1,0 +1,93 @@
+### sshwatch.service
+[Unit]
+Description=SSHWATCH live attack dashboard (reads logs, serves the web UI)
+After=network.target rsyslog.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/sshwatch
+ExecStart=/usr/bin/python3 /opt/sshwatch/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+### sshpot.service
+[Unit]
+Description=sshpot - credential-logging SSH honeypot with a fake shell that executes nothing
+After=network.target
+
+[Service]
+Type=simple
+User=sshpot
+Group=sshpot
+EnvironmentFile=/etc/sshwatch/sshpot.env
+UMask=0027
+ExecStart=/usr/bin/python3 /opt/sshpot/pot.py
+Restart=always
+RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ReadWritePaths=/var/log/sshpot /var/lib/sshpot
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
+### sshwatch-nft.service
+[Unit]
+Description=SSHWATCH port-scan logging rule (nftables, log only, never drops)
+After=network-online.target firewalld.service ufw.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sshwatch-nft-update
+### sshwatch-nft.timer
+[Unit]
+Description=Refresh the SSHWATCH port-scan rule (open ports change over time)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+### rsyslog-scan.conf
+:msg, contains, "SWSCAN " /var/log/sshwatch-scan.log
+& stop
+### logrotate-scan
+/var/log/sshwatch-scan.log {
+    daily
+    rotate 3
+    compress
+    delaycompress
+    missingok
+    notifempty
+    postrotate
+        /usr/lib/rsyslog/rsyslog-rotate 2>/dev/null || systemctl kill -s HUP rsyslog.service 2>/dev/null || true
+    endscript
+}
+### logrotate-sshpot
+/var/log/sshpot/attempts.jsonl {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 sshpot adm
+}

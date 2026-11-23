@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SSHWATCH Explorer · AnonyViet</title>
+<meta name="description" content="Full, permanent archive of every attack recorded on an AnonyViet server: every attacker IP, credential combo, password, web exploit path, shell command and attack technique.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+/* Layout: archive explorer — same SOC look as the dashboard; dataset menu on the left, full table on the right, IP dossier / event drill-down in a side drawer. */
+:root{
+  --bg:#05080a; --panel:#081014; --panel-2:#0b161b; --line:#14262d; --line-2:#1d3640;
+  --fg:#c9e4e0; --dim:#5f7d82; --mute:#3a5358;
+  --green:#00ff9c; --cyan:#00e5ff; --red:#ff3b5c; --amber:#ffb020; --violet:#b388ff;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --display:"Chakra Petch","JetBrains Mono",ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{background:var(--bg);margin:0;overflow-x:clip}
+body{color:var(--fg);font-family:var(--mono);font-size:13px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px 28px;
+  background-image:radial-gradient(ellipse at 50% -10%,rgba(0,229,255,.07),transparent 60%),
+    linear-gradient(rgba(0,255,156,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(0,255,156,.025) 1px,transparent 1px);
+  background-size:auto,32px 32px,32px 32px;font-variant-numeric:tabular-nums}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px);mix-blend-mode:multiply;opacity:.55}
+[hidden]{display:none!important}
+.wrap{max-width:1560px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+a{color:var(--cyan)}
+:focus-visible{outline:1px solid var(--green);outline-offset:2px}
+button{font:inherit}
+
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;border:1px solid var(--line);background:var(--panel);padding:10px 14px;position:relative}
+.brand{display:flex;align-items:baseline;gap:10px;margin-right:auto;flex-wrap:wrap}
+.brand h1{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:.14em;margin:0;color:var(--green);text-shadow:0 0 12px rgba(0,255,156,.45)}
+.brand h1 span{color:var(--fg)}
+.brand small{color:var(--dim);letter-spacing:.08em}
+.owner{font-family:var(--display);font-weight:700;color:var(--cyan);letter-spacing:.12em;text-shadow:0 0 10px rgba(0,229,255,.5)}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);padding:3px 8px;font-size:11px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase;white-space:nowrap}
+.chip b{color:var(--fg);font-weight:500}
+.nav{display:flex;border:1px solid var(--line-2)}
+.nav a{padding:5px 12px;font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);text-decoration:none;border-right:1px solid var(--line)}
+.nav a:last-child{border-right:0}
+.nav a:hover{color:var(--fg);background:var(--panel-2)}
+.nav a[aria-current="page"]{background:var(--green);color:var(--bg);font-weight:700}
+.corner::before,.corner::after{content:"";position:absolute;width:10px;height:10px;border-color:var(--green);border-style:solid;opacity:.7;pointer-events:none}
+.corner::before{top:-1px;left:-1px;border-width:1px 0 0 1px}
+.corner::after{bottom:-1px;right:-1px;border-width:0 1px 1px 0}
+.boot{color:var(--mute);font-size:11.5px;padding:0 2px}
+.boot b{color:var(--green);font-weight:500}
+
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;align-items:start}
+.menu{border:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;position:sticky;top:12px}
+.menu h2,.ph h2{margin:0;font-family:var(--display);font-weight:600;font-size:12.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--cyan)}
+.menu h2{padding:9px 12px;border-bottom:1px solid var(--line);background:var(--panel-2)}
+.menu h2::before,.ph h2::before{content:"[ ";color:var(--mute)} .menu h2::after,.ph h2::after{content:" ]";color:var(--mute)}
+.menu .grp{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute);padding:9px 12px 3px}
+.menu button{all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:8px;padding:6px 12px;color:var(--dim);border-left:2px solid transparent}
+.menu button:hover{color:var(--fg);background:var(--panel-2)}
+.menu button[aria-current="true"]{color:var(--green);border-left-color:var(--green);background:rgba(0,255,156,.06)}
+.menu button .n{color:var(--mute);font-size:11px}
+.menu button[aria-current="true"] .n{color:var(--green)}
+
+.panel{border:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-width:0;position:relative}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel-2);flex-wrap:wrap}
+.ph .meta{font-size:11px;color:var(--mute)}
+.desc{padding:8px 12px 0;color:var(--dim);font-size:12px}
+.tools{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;flex-wrap:wrap;border:1px solid var(--line-2)}
+.tabs button{all:unset;cursor:pointer;padding:5px 10px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border-right:1px solid var(--line)}
+.tabs button:last-child{border-right:0}
+.tabs button:hover{color:var(--fg);background:var(--panel-2)}
+.tabs button[aria-pressed="true"]{color:var(--bg);background:var(--green);font-weight:700}
+input[type=search],select{background:var(--bg);color:var(--fg);border:1px solid var(--line-2);padding:5px 8px;font:inherit;font-size:12px;border-radius:0}
+input[type=search]{flex:1 1 220px;min-width:0}
+input[type=search]:focus,select:focus{outline:1px solid var(--green);border-color:var(--green)}
+.btn{all:unset;cursor:pointer;border:1px solid var(--line-2);padding:5px 10px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--cyan);white-space:nowrap}
+.btn:hover{background:var(--panel-2);color:var(--fg)}
+.btn[disabled]{opacity:.35;pointer-events:none}
+
+.tblwrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--panel-2);color:var(--dim);font-weight:500;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;cursor:pointer;user-select:none}
+th.nosort{cursor:default}
+th[aria-sort="descending"]::after{content:" ▼";color:var(--green)}
+th[aria-sort="ascending"]::after{content:" ▲";color:var(--green)}
+td.num{text-align:right;white-space:nowrap}
+th.num{text-align:right}
+td.rk{color:var(--mute);width:1%;white-space:nowrap}
+td.val{word-break:break-all;white-space:pre-wrap;min-width:16ch}
+td.val .ip{white-space:nowrap;word-break:normal}
+td.val .mini{word-break:normal;overflow-wrap:anywhere;white-space:normal}
+td.t{white-space:nowrap;color:var(--dim)}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:rgba(0,229,255,.04)}
+tbody tr.nolink{cursor:default}
+.ip{color:var(--cyan)} .pw{color:var(--red)} .u{color:var(--fg)} .c{color:var(--green)} .em{color:var(--mute)}
+.bar{display:block;height:2px;background:var(--red);opacity:.6;margin-top:3px}
+.svc{display:inline-block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:0 5px;margin:0 3px 2px 0;border:1px solid currentColor}
+.s-ssh{color:var(--red)} .s-web{color:var(--cyan)} .s-mail{color:var(--violet)} .s-ftp{color:var(--amber)} .s-scan{color:var(--dim)}
+.mini{color:var(--mute);font-size:11px}
+.pager{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 12px}
+.pager .info{color:var(--dim);font-size:12px}
+.pager .ctl{display:flex;gap:6px;align-items:center}
+.empty{color:var(--mute);padding:26px 12px;text-align:center}
+.err{color:var(--amber)}
+
+.drawer{position:fixed;inset:0;z-index:40;display:flex;justify-content:flex-end;background:rgba(0,0,0,.55)}
+.dpanel{width:min(920px,100%);height:100%;background:var(--bg);border-left:1px solid var(--line-2);display:flex;flex-direction:column;min-width:0}
+.dhead{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+.dhead h2{margin:0;font-family:var(--display);font-size:16px;letter-spacing:.1em;color:var(--green);word-break:break-all}
+.dbody{overflow-y:auto;padding:14px 16px 30px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.fact{background:var(--panel);padding:8px 10px;min-width:0}
+.fact label{display:block;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.fact b{font-family:var(--display);font-size:18px;font-weight:600;word-break:break-word}
+.lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}
+.lists .panel{max-height:360px}
+.lists .scroll{overflow-y:auto}
+.lists table td{padding:4px 10px}
+.evlog .ln{display:grid;grid-template-columns:9.6em 3.4em minmax(0,1fr);gap:4px 10px;padding:5px 10px;border-bottom:1px solid var(--line);font-size:12px}
+.evlog .ln .tg{font-size:10px;letter-spacing:.08em;text-transform:uppercase;align-self:start;border:1px solid currentColor;padding:0 4px;text-align:center}
+.evlog .ln .body{word-break:break-all;white-space:pre-wrap;min-width:0}
+.evlog .ln .meta{grid-column:3;color:var(--mute);font-size:11px;word-break:break-all}
+footer{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;color:var(--mute);font-size:11.5px;padding:4px 2px}
+footer b{color:var(--green);font-weight:500}
+footer a{color:var(--dim)}
+
+@media (max-width:900px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .menu{position:static;flex-direction:row;overflow-x:auto;scrollbar-width:thin}
+  .menu h2,.menu .grp{display:none}
+  .menu button{white-space:nowrap;border-left:0;border-bottom:2px solid transparent;flex:none}
+  .menu button[aria-current="true"]{border-bottom-color:var(--green)}
+  .evlog .ln{grid-template-columns:minmax(0,1fr) auto}
+  .evlog .ln .when{grid-column:1}
+  .evlog .ln .body,.evlog .ln .meta{grid-column:1/3}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="corner">
+    <div class="brand">
+      <h1>SSH<span>WATCH</span></h1>
+      <small>// attack archive by <b class="owner">AnonyViet</b></small>
+    </div>
+    <nav class="nav" aria-label="Pages"><a href="/">Live dashboard</a><a href="/explore" aria-current="page">Explorer</a></nav>
+    <span class="chip">archived <b id="arc-events">–</b> events</span>
+    <span class="chip">since <b id="arc-since">–</b></span>
+  </header>
+  <div class="boot">&gt; full archive, kept forever · nothing truncated · click any row to drill down · <b>export any list as CSV</b></div>
+
+  <div class="layout">
+    <nav class="menu" id="menu" aria-label="Datasets"></nav>
+
+    <section class="panel corner" aria-live="polite">
+      <div class="ph"><h2 id="ds-title">–</h2><span class="meta" id="ds-meta"></span></div>
+      <p class="desc" id="ds-desc"></p>
+      <div class="tools">
+        <div class="tabs" id="svc-tabs" role="group" aria-label="Attack surface">
+          <button data-svc="all" aria-pressed="true">All</button><button data-svc="ssh">SSH</button><button data-svc="web">Web</button><button data-svc="mail">Mail</button><button data-svc="ftp">FTP</button><button data-svc="scan">Scan</button>
+        </div>
+        <input type="search" id="q" placeholder="search…" aria-label="Search this list" autocomplete="off" spellcheck="false" maxlength="200">
+        <select id="per" aria-label="Rows per page"><option value="50">50 / page</option><option value="100" selected>100 / page</option><option value="250">250 / page</option><option value="500">500 / page</option></select>
+        <a class="btn" id="csv" href="#" download>⇩ CSV</a>
+      </div>
+      <div class="tblwrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+      <div class="evlog" id="evlog" hidden></div>
+      <div class="pager">
+        <span class="info" id="pinfo">–</span>
+        <span class="ctl"><button class="btn" id="prev">‹ prev</button><select id="pagesel" aria-label="Page"></select><button class="btn" id="next">next ›</button></span>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <span>Passwords matching a real account are redacted. Mailbox / FTP account names are masked. Malware URLs are defanged and never fetched.</span>
+    <span><a href="/blocklist.txt">/blocklist.txt</a> · <a href="https://db-ip.com" rel="noopener" target="_blank">IP Geolocation by DB-IP</a> · Built &amp; operated by <b class="owner">AnonyViet</b></span>
+  </footer>
+</div>
+
+<div class="drawer" id="drawer" hidden role="dialog" aria-modal="true" aria-labelledby="d-title">
+  <div class="dpanel">
+    <div class="dhead"><h2 id="d-title">–</h2><button class="btn" id="d-close">✕ close</button></div>
+    <div class="dbody" id="d-body"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n==null?'–':Number(n).toLocaleString('en-US');
+const p2=n=>String(n).padStart(2,'0');
+const dt=ts=>{if(!ts)return'–';const d=new Date(ts*1000);return`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`};
+const dts=ts=>{const d=new Date(ts*1000);return`${dt(ts)}:${p2(d.getSeconds())}`};
+const svcTags=a=>(a||[]).filter(Boolean).map(s=>`<span class="svc s-${esc(s)}">${esc(s)}</span>`).join('');
+
+const DS=[
+  {grp:'Attackers'},
+  {k:'ip',t:'Attacker IPs',d:'Every IP address that ever attacked this server, with what it did and when. Click an IP for its full dossier.'},
+  {k:'country',t:'Countries',d:'Where attacks came from (by IP geolocation).'},
+  {k:'asn',t:'Networks (ASN)',d:'Hosting providers / ISPs the attacks came from.'},
+  {grp:'Techniques'},
+  {k:'method',t:'Attack methods',d:'Every attack technique observed, classified from what each attacker actually sent.'},
+  {k:'path',t:'Web exploit paths',d:'Every URL attackers requested to find vulnerabilities, leaked secrets or login pages (full request, not shortened).'},
+  {k:'cmd',t:'Shell commands',d:'Every command bots typed after logging into the fake shell. Nothing was executed.'},
+  {k:'url',t:'Malware URLs',d:'Download links found in bot commands (defanged: hxxp, [.]). Never fetched.'},
+  {k:'port',t:'Ports scanned',d:'Closed TCP ports that scanners knocked on.'},
+  {grp:'Credentials'},
+  {k:'combo',t:'User : password combos',d:'Every username + password pair bots tried, across SSH, mail and FTP.'},
+  {k:'pass',t:'Passwords',d:'Every password tried against the SSH honeypot.'},
+  {k:'user',t:'Usernames',d:'Every account name tried (SSH, mail, FTP). Real mailbox / FTP names are masked.'},
+  {grp:'Tooling'},
+  {k:'tool',t:'Scanner tools',d:'Known vulnerability scanners identified from their User-Agent.'},
+  {k:'ua',t:'Web user-agents',d:'Full User-Agent strings sent with web attacks.'},
+  {k:'client',t:'SSH clients',d:'SSH client version banners used by bots.'},
+  {k:'hassh',t:'HASSH fingerprints',d:'SSH key-exchange fingerprints: the same HASSH usually means the same bot toolkit.'},
+  {grp:'Raw data'},
+  {k:'events',t:'Raw event log',d:'Every single recorded event, newest first. Search any IP, username, password, path or command.'},
+];
+const BYK=Object.fromEntries(DS.filter(x=>x.k).map(x=>[x.k,x]));
+const COLS={
+  ip:[['#'],['key','IP'],['cc','Origin',0],['count','Events',1,'num'],['days','Days',1,'num'],['brk','What it did',0],['svc','Services',0],['first','First seen',1],['last','Last seen',1]],
+  combo:[['#'],['key','Username'],['key2','Password',0],['count','Tries',1,'num'],['ips','IPs',1,'num'],['svc','Service',0],['first','First seen',1],['last','Last seen',1]],
+  country:[['#'],['key','Country'],['count','Events',1,'num'],['ips','IPs',1,'num'],['first','First seen',1],['last','Last seen',1]],
+  hassh:[['#'],['key','HASSH'],['key2','Client banner',0],['count','Events',1,'num'],['ips','IPs',1,'num'],['first','First seen',1],['last','Last seen',1]],
+  _:[['#'],['key','Value'],['count','Count',1,'num'],['ips','IPs',1,'num'],['svc','Service',0],['first','First seen',1],['last','Last seen',1]],
+};
+const KEYLABEL={method:'Technique',path:'Request',cmd:'Command',url:'URL',port:'Port',pass:'Password',user:'Username',tool:'Tool',ua:'User-agent',client:'Client banner',asn:'Network'};
+const VALCLS={pass:'pw',combo:'u',cmd:'c',url:'pw',user:'u',path:'u',method:'u',ip:'ip'};
+
+let ST={k:'ip',svc:'all',q:'',o:'count',d:'desc',p:1,per:100};
+let SUM=null,TOTAL=0,ROWS=[],EVCUR=[null],reqId=0;
+
+function readHash(){
+  const h=new URLSearchParams(location.hash.slice(1));
+  const k=h.get('k');ST.k=BYK[k]?k:'ip';
+  const s=h.get('s');ST.svc=['all','ssh','web','mail','ftp','scan'].includes(s)?s:'all';
+  ST.q=(h.get('q')||'').slice(0,200);
+  const o=h.get('o');ST.o=['count','ips','first','last','key','days'].includes(o)?o:'count';
+  ST.d=h.get('d')==='asc'?'asc':'desc';
+  ST.p=Math.max(1,parseInt(h.get('p'))||1);
+  const per=parseInt(h.get('n'));ST.per=[50,100,250,500].includes(per)?per:100;
+  return h.get('ip');
+}
+function writeHash(extra){
+  const h=new URLSearchParams();h.set('k',ST.k);if(ST.svc!=='all')h.set('s',ST.svc);if(ST.q)h.set('q',ST.q);
+  if(ST.o!=='count')h.set('o',ST.o);if(ST.d!=='desc')h.set('d',ST.d);if(ST.p>1)h.set('p',ST.p);if(ST.per!==100)h.set('n',ST.per);
+  if(extra)for(const[a,b]of Object.entries(extra))h.set(a,b);
+  history.replaceState(null,'','#'+h.toString());
+}
+async function getJSON(url){const r=await fetch(url,{headers:{Accept:'application/json'}});if(!r.ok)throw new Error(r.status===503?'server busy, try again in a few seconds':`HTTP ${r.status}`);return r.json()}
+
+function renderMenu(){
+  $('menu').innerHTML='<h2>Datasets</h2>'+DS.map(x=>x.grp?`<div class="grp">${esc(x.grp)}</div>`:
+    `<button data-k="${esc(x.k)}" aria-current="${x.k===ST.k}"><span>${esc(x.t)}</span><span class="n">${x.k==='events'?fmt(SUM&&SUM.events):fmt(SUM&&SUM.kinds[x.k]||0)}</span></button>`).join('');
+}
+function syncControls(){
+  const ds=BYK[ST.k];$('ds-title').textContent=ds.t;$('ds-desc').textContent=ds.d;
+  document.querySelectorAll('#svc-tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.svc===ST.svc)));
+  document.querySelectorAll('#menu button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.k===ST.k)));
+  if(document.activeElement!==$('q'))$('q').value=ST.q;$('per').value=String(ST.per);
+  const isEv=ST.k==='events';$('evlog').hidden=!isEv;document.querySelector('.tblwrap').hidden=isEv;
+  $('csv').hidden=isEv;$('per').hidden=isEv;$('pagesel').hidden=isEv;
+  $('q').placeholder=isEv?'search IP, username, password, path, command…':ST.k==='ip'?'search IP, country, city, network…':'search this list…';
+}
+
+function cols(){return COLS[ST.k]||COLS._}
+function renderHead(){
+  $('thead').innerHTML='<tr>'+cols().map(([f,label,sortable,cls])=>{
+    const lab=f==='key'&&!COLS[ST.k]?(KEYLABEL[ST.k]||'Value'):(label||'#');
+    const sk=f==='key'?'key':f;const can=f==='key'||sortable===1;
+    const aria=can&&ST.o===sk?` aria-sort="${ST.d==='asc'?'ascending':'descending'}"`:'';
+    return`<th class="${cls||''}${can?'':' nosort'}" data-sort="${can?esc(sk):''}"${aria}>${esc(lab)}</th>`}).join('')+'</tr>';
+}
+function cell(f,r,i,max){
+  switch(f){
+    case'#':return`<td class="rk">${fmt((ST.p-1)*ST.per+i+1)}</td>`;
+    case'key':{
+      if(ST.k==='country')return`<td class="val"><span class="u">${esc(r.key)}</span> <span class="em">${esc(r.key2||'')}</span></td>`;
+      const c=VALCLS[ST.k]||'u';
+      const extra=ST.k==='ip'?`<div class="mini">${esc([r.city,r.country].filter(Boolean).join(', '))}${r.asn?' · '+esc(r.asn):''}</div>`:'';
+      return`<td class="val"><span class="${c}">${esc(r.key===''?'(empty)':r.key)}</span>${extra}</td>`}
+    case'key2':return`<td class="val"><span class="${ST.k==='combo'?'pw':'em'}">${esc(r.key2===''?'(empty)':r.key2)}</span></td>`;
+    case'cc':return`<td>${esc(r.cc||'??')}</td>`;
+    case'count':return`<td class="num">${fmt(r.count)}<span class="bar" style="width:${Math.max(2,r.count/max*100).toFixed(1)}%"></span></td>`;
+    case'ips':case'days':return`<td class="num">${fmt(r[f])}</td>`;
+    case'svc':return`<td>${svcTags(r.svc)}</td>`;
+    case'first':case'last':return`<td class="t">${dt(r[f])}</td>`;
+    case'brk':{const p=[];const add=(n,l,c)=>{if(r[n])p.push(`<span class="${c}">${fmt(r[n])} ${l}</span>`)};
+      add('failed','login fails','pw');add('login','fake-shell logins','c');add('cmd','commands','c');add('attack','web exploits','ip');add('probe','probes','em');add('scan','scans','em');add('ban','bans','em');
+      return`<td class="mini">${p.join(' · ')}</td>`}
+  }
+  return'<td></td>';
+}
+function renderRows(){
+  if(!ROWS.length){$('tbody').innerHTML=`<tr class="nolink"><td colspan="${cols().length}" class="empty">${ST.q?'no match':'nothing recorded yet'}</td></tr>`;return}
+  const max=Math.max(...ROWS.map(r=>r.count||0),1);
+  const link=ST.k!=='method';
+  $('tbody').innerHTML=ROWS.map((r,i)=>`<tr data-i="${i}"${link?' tabindex="0"':' class="nolink"'}>${cols().map(([f])=>cell(f,r,i,max)).join('')}</tr>`).join('');
+}
+function renderPager(){
+  const pages=Math.max(1,Math.ceil(TOTAL/ST.per));
+  $('pinfo').textContent=TOTAL?`${fmt((ST.p-1)*ST.per+1)}–${fmt(Math.min(TOTAL,ST.p*ST.per))} of ${fmt(TOTAL)}`:'0 rows';
+  $('ds-meta').textContent=`${fmt(TOTAL)} ${TOTAL===1?'entry':'entries'}`;
+  $('prev').disabled=ST.p<=1;$('next').disabled=ST.p>=pages;
+  const sel=$('pagesel');const opts=[];const span=new Set([1,pages]);for(let i=Math.max(1,ST.p-50);i<=Math.min(pages,ST.p+50);i++)span.add(i);
+  [...span].sort((a,b)=>a-b).forEach(i=>opts.push(`<option value="${i}"${i===ST.p?' selected':''}>page ${fmt(i)} / ${fmt(pages)}</option>`));sel.innerHTML=opts.join('');
+}
+function csvHref(){const u=new URLSearchParams({kind:ST.k,svc:ST.svc,q:ST.q,sort:ST.o,dir:ST.d,format:'csv'});return'/api/archive/list?'+u}
+
+async function load(){
+  const id=++reqId;syncControls();
+  if(ST.k==='events'){return loadEvents(true)}
+  renderHead();$('csv').href=csvHref();
+  $('tbody').innerHTML=`<tr class="nolink"><td colspan="${cols().length}" class="empty">loading…</td></tr>`;
+  const u=new URLSearchParams({kind:ST.k,svc:ST.svc,q:ST.q,sort:ST.o==='days'&&ST.k!=='ip'?'count':ST.o,dir:ST.d,page:ST.p,per:ST.per});
+  try{const d=await getJSON('/api/archive/list?'+u);if(id!==reqId)return;ROWS=d.rows;TOTAL=d.total;renderRows();renderPager()}
+  catch(e){if(id!==reqId)return;$('tbody').innerHTML=`<tr class="nolink"><td colspan="${cols().length}" class="empty err">could not load: ${esc(e.message)}</td></tr>`}
+}
+
+// ---------- raw event log (main view and drill-down drawer)
+const TAG={failed:['DENIED','pw'],login:['FAKE SHELL','c'],cmd:['CMD','c'],attack:['WEB ATTACK','ip'],probe:['PROBE','em'],scan:['SCAN','em'],ban:['BANNED','u'],unban:['UNBAN','em']};
+function evLine(e){
+  const [tg,c]=TAG[e.type]||[e.type,'em'];let body='';
+  if(e.type==='cmd')body=`<span class="c">$ ${esc(e.detail)}</span>`;
+  else if(e.pass!=null)body=`<span class="u">${esc(e.user)}</span> <span class="em">:</span> <span class="pw">${esc(e.pass===''?'(empty)':e.pass)}</span>`;
+  else if(e.svc==='web')body=`<span class="u">${esc(e.detail)}</span>`;
+  else if(e.user)body=`<span class="u">${esc(e.user)}</span> <span class="em">${esc(e.detail||'')}</span>`;
+  else body=`<span class="em">${esc(e.detail||e.jail||'')}</span>`;
+  const meta=[e.method,[e.city,e.country].filter(Boolean).join(', '),e.asn,e.client,e.hassh?'hassh '+e.hassh:''].filter(Boolean).map(esc).join(' · ');
+  return`<div class="ln"><span class="when t">${dts(e.ts)}</span><span class="tg ${c}">${esc(tg)}</span><span class="body"><a href="#" class="ip" data-ip="${esc(e.ip)}">${esc(e.ip)}</a> <span class="svc s-${esc(e.svc)}">${esc(e.svc)}</span> ${body}</span><span class="meta">${meta}</span></div>`;
+}
+async function fetchEvents(params){return getJSON('/api/archive/events?'+new URLSearchParams(params))}
+async function loadEvents(reset){
+  const id=++reqId;const box=$('evlog');
+  if(reset){EVCUR=[null];box.innerHTML='<div class="empty">loading…</div>'}
+  const params={svc:ST.svc,q:ST.q,limit:100};const cur=EVCUR[EVCUR.length-1];if(cur)params.before=cur;
+  try{
+    const d=await fetchEvents(params);if(id!==reqId)return;
+    box.innerHTML=d.rows.length?d.rows.map(evLine).join(''):`<div class="empty">${ST.q?'no match':'nothing recorded yet'}</div>`;
+    if(d.cut)box.insertAdjacentHTML('beforeend','<div class="empty err">search stopped early (too broad): narrow it down or filter by service</div>');
+    box.dataset.next=d.next||'';box.dataset.more=d.more?'1':'';
+    const pg=EVCUR.length;$('pinfo').textContent=d.rows.length?`page ${fmt(pg)} · ${fmt(d.rows.length)} events · newest first`:'0 events';
+    $('ds-meta').textContent=`${fmt(SUM&&SUM.events)} events archived`;
+    $('prev').disabled=pg<=1;$('next').disabled=!d.more;
+  }catch(e){if(id!==reqId)return;box.innerHTML=`<div class="empty err">could not load: ${esc(e.message)}</div>`}
+}
+
+// ---------- drawer: IP dossier and "events matching this row"
+function openDrawer(title){$('d-title').textContent=title;$('d-body').innerHTML='<div class="empty">loading…</div>';$('drawer').hidden=false;document.body.style.overflow='hidden';$('d-close').focus()}
+function closeDrawer(){$('drawer').hidden=true;document.body.style.overflow='';writeHash()}
+const LISTNAMES=[['method','Attack methods'],['combo','User : password tried'],['user','Usernames tried'],['path','Web requests'],['cmd','Shell commands'],['port','Ports scanned'],['client','Clients / user-agents']];
+function listPanel(title,rows,cls){
+  return`<div class="panel"><div class="ph"><h2>${esc(title)}</h2><span class="meta">${fmt(rows.length)}</span></div><div class="scroll"><table><tbody>${
+    rows.map(r=>`<tr class="nolink"><td class="val"><span class="${cls||'u'}">${esc(r.key)}</span></td><td class="num">${fmt(r.count)}</td><td class="t">${dt(r.last)}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+async function openIp(ip){
+  writeHash({ip});openDrawer(ip);
+  try{
+    const d=await getJSON('/api/archive/ip?ip='+encodeURIComponent(ip));
+    const f=(l,v)=>`<div class="fact"><label>${esc(l)}</label><b>${v}</b></div>`;
+    const c=d.counts||{};
+    let h=`<div class="facts">${f('Origin',esc([d.city,d.country].filter(Boolean).join(', ')||'unknown')+` <span class="mini">${esc(d.cc||'')}</span>`)}${f('Network',`<span style="font-size:13px">${esc(d.asn||'unknown')}</span>`)}
+      ${f('Hostile events',fmt(d.total))}${f('Active days',fmt(d.days))}${f('First seen',`<span style="font-size:13px">${dts(d.first)}</span>`)}${f('Last seen',`<span style="font-size:13px">${dts(d.last)}</span>`)}
+      ${f('Login fails',fmt(c.failed))}${f('Fake-shell logins',fmt(c.login))}${f('Commands',fmt(c.cmd))}${f('Web exploits',fmt(c.attack))}${f('Probes / scans',fmt((c.probe||0)+(c.scan||0)))}${f('fail2ban bans',fmt(c.ban))}</div>
+      <div>${svcTags(d.svc)} <a href="https://www.abuseipdb.com/check/${encodeURIComponent(d.ip)}" target="_blank" rel="noopener noreferrer">AbuseIPDB ↗</a></div><div class="lists">`;
+    for(const[k,t]of LISTNAMES){const rows=d.lists[k]||[];if(rows.length)h+=listPanel(t,rows,k==='combo'?'pw':k==='cmd'?'c':'u')}
+    h+=`</div><div class="panel"><div class="ph"><h2>Every event from this IP</h2><span class="meta">newest first</span></div><div class="evlog" id="d-ev"></div><div class="pager"><span class="info" id="d-evinfo"></span><button class="btn" id="d-more">load more</button></div></div>`;
+    $('d-body').innerHTML=h;drawerEvents({ip:d.ip},true);
+  }catch(e){$('d-body').innerHTML=`<div class="empty err">could not load: ${esc(e.message)}</div>`}
+}
+let DEV={params:null,next:null,n:0};
+async function drawerEvents(params,reset){
+  if(reset)DEV={params,next:null,n:0};
+  const p=Object.assign({limit:200},DEV.params);if(DEV.next)p.before=DEV.next;
+  const box=$('d-ev');if(!box)return;
+  try{
+    const d=await fetchEvents(p);
+    box.insertAdjacentHTML('beforeend',d.rows.map(evLine).join('')||(DEV.n?'':'<div class="empty">no events</div>'));
+    DEV.next=d.next;DEV.n+=d.rows.length;$('d-evinfo').textContent=`${fmt(DEV.n)} shown`+(d.cut?' · search stopped early':'');$('d-more').hidden=!d.more;
+  }catch(e){box.insertAdjacentHTML('beforeend',`<div class="empty err">could not load: ${esc(e.message)}</div>`)}
+}
+function drillParams(r){
+  const raw=v=>v;const svc=ST.svc;
+  switch(ST.k){
+    case'combo':return{user:r.key,password:r.key2,svc};
+    case'pass':return{password:r.key,svc};
+    case'user':return{user:r.key,svc};
+    case'path':return{detail:r.key,svc:'web'};
+    case'cmd':return{detail:r.key,type:'cmd'};
+    case'url':return{q:r.key.replace(/\[\.\]/g,'.').replace(/^hxxp/,'http').replace(/^fxp/,'ftp'),type:'cmd'};
+    case'port':return{detail:':'+r.key,type:'scan'};
+    case'tool':return{user:r.key,svc:'web',type:'attack'};
+    case'ua':return{client:r.key,svc:'web'};
+    case'client':return{client:raw(r.key),svc:'ssh'};
+    case'hassh':return{hassh:r.key};
+    case'country':return{cc:r.key,svc};
+    case'asn':return{asn:r.key,svc};
+  }
+  return null;
+}
+function openRow(r){
+  if(ST.k==='ip')return openIp(r.key);
+  const p=drillParams(r);if(!p)return;
+  const title=ST.k==='combo'?`${r.key} : ${r.key2}`:r.key;
+  openDrawer(title||'(empty)');
+  $('d-body').innerHTML=`<div class="facts"><div class="fact"><label>${esc(BYK[ST.k].t)}</label><b style="font-size:13px;word-break:break-all">${esc(title)}</b></div><div class="fact"><label>Seen</label><b>${fmt(r.count)}×</b></div><div class="fact"><label>Distinct IPs</label><b>${fmt(r.ips)}</b></div><div class="fact"><label>First / last</label><b style="font-size:13px">${dt(r.first)}<br>${dt(r.last)}</b></div></div>
+    <div class="panel"><div class="ph"><h2>Matching events</h2><span class="meta">newest first · click an IP for its dossier</span></div><div class="evlog" id="d-ev"></div><div class="pager"><span class="info" id="d-evinfo"></span><button class="btn" id="d-more">load more</button></div></div>`;
+  drawerEvents(Object.fromEntries(Object.entries(p).filter(([,v])=>v!=null&&v!=='all')),true);
+}
+
+// ---------- wiring
+function go(patch){Object.assign(ST,patch);writeHash();load()}
+$('menu').addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(b)go({k:b.dataset.k,p:1,q:'',o:'count',d:'desc'})});
+$('svc-tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-svc]');if(b)go({svc:b.dataset.svc,p:1})});
+let qt;$('q').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>go({q:$('q').value.trim().slice(0,200),p:1}),350)});
+$('per').addEventListener('change',()=>go({per:+$('per').value,p:1}));
+$('pagesel').addEventListener('change',()=>go({p:+$('pagesel').value}));
+$('prev').addEventListener('click',()=>{if(ST.k==='events'){if(EVCUR.length>1){EVCUR.pop();loadEvents(false)}}else go({p:ST.p-1})});
+$('next').addEventListener('click',()=>{if(ST.k==='events'){const n=$('evlog').dataset.next;if(n){EVCUR.push(+n);loadEvents(false)}}else go({p:ST.p+1})});
+$('thead').addEventListener('click',e=>{const th=e.target.closest('th[data-sort]');if(!th||!th.dataset.sort)return;const s=th.dataset.sort;go({o:s,d:ST.o===s&&ST.d==='desc'?'asc':'desc',p:1})});
+$('tbody').addEventListener('click',e=>{const tr=e.target.closest('tr[data-i]');if(tr&&!tr.classList.contains('nolink'))openRow(ROWS[+tr.dataset.i])});
+$('tbody').addEventListener('keydown',e=>{if(e.key==='Enter'){const tr=e.target.closest('tr[data-i]');if(tr&&!tr.classList.contains('nolink'))openRow(ROWS[+tr.dataset.i])}});
+document.addEventListener('click',e=>{const a=e.target.closest('a[data-ip]');if(a){e.preventDefault();openIp(a.dataset.ip)}});
+$('d-body').addEventListener('click',e=>{if(e.target.id==='d-more')drawerEvents(null,false)});
+$('d-close').addEventListener('click',closeDrawer);
+$('drawer').addEventListener('click',e=>{if(e.target===$('drawer'))closeDrawer()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('drawer').hidden)closeDrawer()});
+window.addEventListener('hashchange',()=>{const ip=readHash();load();if(ip)openIp(ip)});
+
+(async()=>{
+  const ip=readHash();renderMenu();load();if(ip)openIp(ip);
+  try{SUM=await getJSON('/api/archive/summary');$('arc-events').textContent=fmt(SUM.events);$('arc-since').textContent=SUM.since?dt(SUM.since).slice(0,10):'–';renderMenu();syncControls()}catch(e){}
+})();
+</script>
+</body>
+</html>

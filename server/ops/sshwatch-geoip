@@ -1,0 +1,34 @@
+#!/bin/sh
+# /etc/cron.weekly/sshwatch-geoip -- refresh DB-IP Lite (CC BY 4.0) for SSHWATCH.
+# Runs weekly but only downloads when a newer monthly release exists (stamp file),
+# so a release published a few days into the month is picked up within a week.
+# sshwatch reloads the files on its own within an hour.
+set -eu
+D=/opt/sshwatch/data
+STAMP="$D/.geoip-release"
+cd "$D"
+have=$(cat "$STAMP" 2>/dev/null || echo none)
+for m in $(date +%Y-%m) $(date -d "$(date +%Y-%m-15) -1 month" +%Y-%m); do
+  [ "$m" = "$have" ] && exit 0          # newest available release already installed
+  ok=1
+  for kind in city asn; do
+    curl -sfL --max-time 900 -o "dbip-$kind-lite.mmdb.gz.tmp" \
+      "https://download.db-ip.com/free/dbip-$kind-lite-$m.mmdb.gz" || ok=0
+  done
+  if [ "$ok" = 1 ]; then
+    for kind in city asn; do
+      gunzip -c "dbip-$kind-lite.mmdb.gz.tmp" > "dbip-$kind-lite.mmdb.new"
+      [ -s "dbip-$kind-lite.mmdb.new" ] || { rm -f ./*.tmp ./*.new; exit 1; }
+    done
+    for kind in city asn; do
+      mv "dbip-$kind-lite.mmdb.new" "dbip-$kind-lite.mmdb"
+    done
+    rm -f ./*.tmp
+    echo "$m" > "$STAMP"
+    logger -t sshwatch-geoip "installed DB-IP Lite $m"
+    exit 0
+  fi
+  rm -f ./*.tmp
+done
+logger -t sshwatch-geoip "no DB-IP Lite release could be downloaded"
+exit 1

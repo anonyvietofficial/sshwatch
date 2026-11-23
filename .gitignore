@@ -1,0 +1,16 @@
+# build output: only the single-file installer is published
+installer/dist/sshwatch/
+# local copies of deployed configs that contain this server's IPs (the installer uses templates/)
+server/sshpot/sshpot.service
+server/ops/sshwatch.env.example
+# early design mockup
+mockup.html
+# runtime data
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
+*.pyc
+*.mmdb
+.env
+sshwatch.env
