@@ -157,6 +157,11 @@ dl.facts dd b{color:var(--fg);font-weight:600} dl.facts dd em{font-style:normal;
 .shellterm .sh .ipl{color:var(--cyan)}
 .shellterm .cl{white-space:pre-wrap;word-break:break-all;padding-left:1.2em;text-indent:-1.2em}
 .shellterm .pr{color:var(--green)} .shellterm .cm{color:var(--fg)}
+.cmdtop{gap:3px}
+.cmdtop .tc{display:grid;grid-template-columns:2.2em 4.2em minmax(0,1fr);gap:8px;align-items:start;padding:3px 4px;border-radius:3px;background:linear-gradient(90deg,rgba(0,255,156,.08) var(--w),transparent var(--w))}
+.cmdtop .rk2{color:var(--mute);font-size:10.5px;padding-top:1px}
+.cmdtop .n{color:var(--amber);text-align:right;font-variant-numeric:tabular-nums}
+.cmdtop .cl{padding-left:1.2em;text-indent:-1.2em}
 .shnew{animation:in .9s ease-out}
 
 .analytics{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
@@ -246,7 +251,7 @@ footer a{color:var(--dim)}
   <div class="sect" data-show="all ssh">Fake shell · what bots do after "logging in"</div>
   <section class="row" data-show="all ssh">
     <div class="panel wide"><div class="ph"><h2>Bot session log</h2><span class="meta">last 80 commands · full text · scroll</span></div><div class="shellterm" id="shellterm"><div class="empty">no bot has reached the fake shell yet</div></div></div>
-    <div class="panel"><div class="ph"><h2>Top commands</h2><span class="meta rl">24h</span></div><ol class="rank" id="l-cmd"></ol></div>
+    <div class="panel wide"><div class="ph"><h2>Top commands</h2><span class="meta"><span class="rl">24h</span> · top 40 · full text · scroll</span></div><div class="shellterm cmdtop" id="l-cmd"><div class="empty">no commands captured yet</div></div></div>
     <div class="panel"><div class="ph"><h2>Malware URLs</h2><span class="meta">defanged · never fetched</span></div><ol class="rank" id="l-url"></ol></div>
     <div class="panel"><div class="ph"><h2>Bot toolkits</h2><span class="meta">ssh client / HASSH</span></div><ol class="rank" id="l-kit"></ol></div>
   </section>
@@ -458,6 +463,17 @@ function addShellLine(c,isNew){
   while(n>SHELL_MAX){const f=el.firstElementChild;const l=f.querySelector('.cl');if(l){l.remove();n--}if(!f.querySelector('.cl'))f.remove()}
   if(stick)el.scrollTop=el.scrollHeight;
 }
+// Top commands: same terminal look as the session log, full command text, ranked by count.
+let topKey='';
+function renderTopCmds(list){
+  const el=$('l-cmd');const key=JSON.stringify(list);
+  if(key===topKey)return;  // unchanged: keep the reader's scroll position
+  const top=el.scrollTop;topKey=key;
+  if(!list.length){el.innerHTML='<div class="empty">no commands captured yet</div>';return}
+  const max=Math.max(...list.map(c=>c.count),1);
+  el.innerHTML=list.map((c,i)=>`<div class="tc" style="--w:${Math.max(1,c.count/max*100).toFixed(1)}%"><span class="rk2">${String(i+1).padStart(2,'0')}</span><span class="n">${esc(fmt(c.count))}×</span><div class="cl"><span class="pr">$</span> <span class="cm">${esc(c.cmd)}</span></div></div>`).join('');
+  el.scrollTop=top;
+}
 function renderShell(list){
   const el=$('shellterm');const key=list.map(c=>c.ts).join(',');
   if(key===shellKey)return;  // unchanged: keep the reader's scroll position
@@ -473,7 +489,7 @@ function renderPanels(){
   renderList('l-pass',(s.top_passwords||[]).map(p=>({label:esc(clip(p.password===''?'(empty)':p.password,28)),w:p.count,n:fmt(p.count)})),'red','waiting for the first password');
   renderList('l-combo',(s.top_combos||[]).map(p=>({label:esc(clip(p.combo,34)),w:p.count,n:fmt(p.count)})),'red','no combos yet');
   $('pw-distinct').textContent=fmt(s.pw_distinct);$('pw-common').textContent=s.pw_common_pct==null?'–':s.pw_common_pct+'%';$('pw-all').textContent=fmt(s.records&&s.records.all_passwords);
-  renderList('l-cmd',(s.commands||[]).map(c=>({label:'<span style="color:var(--green)">$</span> '+esc(clip(c.cmd,60)),w:c.count,n:fmt(c.count),tip:c.cmd})),'grn','no commands captured yet');
+  renderTopCmds(s.commands||[]);
   renderList('l-url',(s.malware_urls||[]).map(u=>({label:esc(clip(u.url,60)),w:u.count,n:ago(u.last),tip:u.url})),'red','no droppers seen yet');
   const kits=(s.toolkits||[]).map(k=>({label:esc(k.family),w:k.count,n:fmt(k.count)}));
   (s.hassh||[]).slice(0,3).forEach(h=>kits.push({label:`<span style="color:var(--mute)">hassh</span> ${esc(h.hassh.slice(0,12))}…<em>${esc(clip(h.client||'',22))}</em>`,w:h.count,n:fmt(h.count),tip:h.hassh}));

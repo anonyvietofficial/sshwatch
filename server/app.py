@@ -1307,7 +1307,7 @@ def compute_stats(svc, rng):
             " AND hassh<>'' AND ts>=? GROUP BY hassh ORDER BY c DESC LIMIT 6", (since,))]
         s["commands"] = [{"cmd": defang(r["detail"]), "count": r["c"]} for r in rows(
             "SELECT detail, COUNT(*) AS c FROM events WHERE type='cmd' AND ts>=? GROUP BY detail"
-            " ORDER BY c DESC LIMIT 10", (since,))]
+            " ORDER BY c DESC LIMIT 40", (since,))]
         s["recent_commands"] = [{"ts": r["ts"], "ip": mask(r["ip"]), "cc": r["cc"], "asn": r["asn"],
                                  "cmd": defang(r["detail"])}
                                 for r in rows("SELECT ts, ip, cc, asn, detail FROM events WHERE type='cmd'"
