@@ -14,7 +14,7 @@ set -Eeuo pipefail
 export PYTHONWARNINGS=ignore LC_ALL=C.UTF-8 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 umask 022
 
-SW_VERSION="4.1"
+SW_VERSION="4.2"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FILES="$HERE/files"
 

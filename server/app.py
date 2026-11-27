@@ -425,6 +425,7 @@ def db():
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
+    con.execute("PRAGMA temp_store=MEMORY")  # GROUP BY scratch tables stay off the disk
     return con
 
 
@@ -1494,6 +1495,10 @@ def housekeeping():
 def stats_ticker():
     while True:
         time.sleep(10)
+        with sub_lock:
+            watched = bool(subscribers)
+        if not watched:  # nobody has the dashboard open: compute nothing
+            continue
         try:
             broadcast({"kind": "stats", "stats": stats("all", "24h")})
         except Exception as e:
@@ -1515,6 +1520,7 @@ EV_TYPES = HOSTILE_TYPES + ("ban", "unban")
 def ro_db():
     con = sqlite3.connect("file:%s?mode=ro" % DB_PATH, uri=True, timeout=30)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA temp_store=MEMORY")
     steps = [0]
 
     def guard():
